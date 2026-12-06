@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run structural, configuration, schema, and agent-discovery checks."""
+"""Validate Professor's OpenCode v2 configuration, agent contracts, and schemas."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = {
     "professor": "primary",
@@ -22,35 +21,17 @@ AGENTS = {
     "adversarial-reviewer": "subagent",
     "validation-agent": "subagent",
 }
+SPECIALISTS = tuple(name for name in AGENTS if name != "professor")
 REQUIRED_HEADINGS = {
     ".opencode/workflows/research.md": ["Runtime Capability Gate", "Acceptance Criteria"],
     ".opencode/workflows/research-and-design.md": ["Requirements-to-Design Traceability", "Acceptance Criteria"],
     ".opencode/workflows/code-review.md": ["Finding Contract and Severity", "Independent Adversarial Review", "Independent Validation"],
     ".opencode/prompts/specification-analysis.md": ["Requirements Traceability", "Gaps, Ambiguities, and Conflicts"],
 }
-ALLOWED_ACTIONS = {"allow", "ask", "deny"}
-ALLOWED_FRONTMATTER_KEYS = {"description", "mode", "temperature", "permission"}
-PROFESSOR_TASK_TARGETS = {
-    "*": "deny",
-    "prompt-gen": "allow",
-    "research-assistant": "allow",
-    "code-analyst": "allow",
-    "architecture-agent": "allow",
-    "adversarial-reviewer": "allow",
-    "validation-agent": "allow",
-}
-ALLOWED_PERMISSION_KEYS = {
-    "read", "list", "glob", "grep", "task", "edit", "bash", "external_directory",
-    "todowrite", "websearch", "webfetch", "*", *PROFESSOR_TASK_TARGETS,
-}
-EXPECTED_PERMISSIONS = {
-    "professor": {"mode": "primary", "task": "delegated"},
-    "prompt-gen": {"mode": "subagent", "task": "deny", "edit": "deny", "bash": "deny", "external_directory": "deny"},
-    "research-assistant": {"mode": "subagent", "task": "deny", "edit": "deny", "bash": "deny", "external_directory": "deny", "websearch": "allow", "webfetch": "allow"},
-    "code-analyst": {"mode": "subagent", "task": "deny", "edit": "deny", "bash": "deny", "external_directory": "deny"},
-    "architecture-agent": {"mode": "subagent", "task": "deny", "edit": "deny", "bash": "deny", "external_directory": "deny"},
-    "adversarial-reviewer": {"mode": "subagent", "task": "deny", "edit": "deny", "bash": "deny", "external_directory": "deny"},
-    "validation-agent": {"mode": "subagent", "task": "deny", "edit": "deny", "bash": "deny", "external_directory": "deny"},
+VALID_EFFECTS = {"allow", "ask", "deny"}
+VALID_ACTIONS = {
+    "read", "list", "glob", "grep", "edit", "shell", "external_directory",
+    "subagent", "todowrite", "websearch", "webfetch",
 }
 
 
@@ -61,12 +42,7 @@ def check(condition: bool, message: str, failures: list[str]) -> None:
 
 
 def parse_frontmatter(content: str) -> dict[str, Any]:
-    """Parse the restricted YAML mapping used by v1 OpenCode agent files.
-
-    Agent frontmatter is intentionally limited to scalar values and nested
-    mappings for permissions. Rejecting unsupported YAML constructs is safer
-    than treating them as valid configuration that OpenCode may ignore.
-    """
+    """Parse the deliberately small V2 YAML frontmatter subset used by this project."""
     lines = content.splitlines()
     if not lines or lines[0] != "---":
         raise ValueError("frontmatter must begin with --- at byte zero")
@@ -76,64 +52,104 @@ def parse_frontmatter(content: str) -> dict[str, Any]:
         raise ValueError("frontmatter closing delimiter is missing") from error
 
     result: dict[str, Any] = {}
-    stack: list[tuple[int, dict[str, Any]]] = [(-1, result)]
+    permissions: list[dict[str, str]] | None = None
+    current_rule: dict[str, str] | None = None
+    in_permissions = False
     for raw in lines[1:end]:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
-        indent = len(raw) - len(raw.lstrip(" "))
-        if "\t" in raw[:indent] or ":" not in raw:
-            raise ValueError(f"invalid frontmatter mapping line: {raw!r}")
-        key, value = raw.strip().split(":", 1)
-        key = key.strip().strip('"\'')
-        if not key:
-            raise ValueError("frontmatter contains an empty key")
-        while stack[-1][0] >= indent:
-            stack.pop()
-        if not stack:
-            raise ValueError("invalid frontmatter indentation")
-        parent = stack[-1][1]
-        if key in parent:
+        if raw.startswith("permissions:"):
+            if in_permissions or permissions is not None:
+                raise ValueError("duplicate permissions key")
+            if raw.strip() != "permissions:":
+                raise ValueError("permissions must be a YAML list")
+            permissions = []
+            in_permissions = True
+            continue
+        if in_permissions:
+            item = re.match(r'^  - action:\s*([A-Za-z_]+)\s*$', raw)
+            field = re.match(r'^    (resource|effect):\s*"?([^"]+?)"?\s*$', raw)
+            if item:
+                current_rule = {"action": item.group(1)}
+                permissions.append(current_rule)
+            elif field and current_rule is not None:
+                key, value = field.groups()
+                if key in current_rule:
+                    raise ValueError(f"duplicate permission field: {key}")
+                current_rule[key] = value.strip()
+            else:
+                raise ValueError(f"invalid V2 permission list line: {raw!r}")
+            continue
+        scalar = re.match(r'^([A-Za-z_]+):\s*(.*?)\s*$', raw)
+        if not scalar:
+            raise ValueError(f"invalid frontmatter line: {raw!r}")
+        key, value = scalar.groups()
+        if key in result:
             raise ValueError(f"duplicate frontmatter key: {key}")
-        value = value.strip()
-        if not value:
-            child: dict[str, Any] = {}
-            parent[key] = child
-            stack.append((indent, child))
-        else:
-            parent[key] = value.strip('"\'')
+        result[key] = value.strip('"')
+    if permissions is not None:
+        result["permissions"] = permissions
     return result
 
 
-def validate_permissions(name: str, frontmatter: dict[str, Any], failures: list[str]) -> None:
-    permissions = frontmatter.get("permission")
-    unknown_frontmatter = set(frontmatter) - ALLOWED_FRONTMATTER_KEYS
-    check(not unknown_frontmatter, f"supported frontmatter keys: {name}", failures)
-    check(isinstance(permissions, dict), f"permission mapping is valid: {name}", failures)
-    if not isinstance(permissions, dict):
-        return
-
-    def walk(mapping: dict[str, Any]) -> None:
-        for key, value in mapping.items():
-            check(key in ALLOWED_PERMISSION_KEYS, f"supported permission key for {name}: {key}", failures)
-            if isinstance(value, dict):
-                walk(value)
-            else:
-                check(value in ALLOWED_ACTIONS, f"valid permission action for {name}: {key}", failures)
-
-    walk(permissions)
-    expected = EXPECTED_PERMISSIONS[name]
+def expected_rules(name: str) -> list[dict[str, str]]:
+    rules = [{"action": action, "resource": "*", "effect": "allow"}
+             for action in ("read", "list", "glob", "grep")]
     if name == "professor":
-        check(permissions.get("task") == PROFESSOR_TASK_TARGETS, f"exact Professor delegation allowlist: {name}", failures)
-    for key, value in expected.items():
-        if key == "mode" or value == "delegated":
+        rules.append({"action": "subagent", "resource": "*", "effect": "deny"})
+        rules.extend({"action": "subagent", "resource": target, "effect": "allow"}
+                     for target in SPECIALISTS)
+        rules.extend([
+            {"action": "todowrite", "resource": "*", "effect": "allow"},
+            {"action": "edit", "resource": "*", "effect": "ask"},
+            {"action": "shell", "resource": "*", "effect": "ask"},
+            {"action": "external_directory", "resource": "*", "effect": "ask"},
+        ])
+    else:
+        if name == "research-assistant":
+            rules.extend([
+                {"action": "websearch", "resource": "*", "effect": "allow"},
+                {"action": "webfetch", "resource": "*", "effect": "allow"},
+            ])
+        rules.extend([
+            {"action": "subagent", "resource": "*", "effect": "deny"},
+            {"action": "edit", "resource": "*", "effect": "deny"},
+            {"action": "shell", "resource": "*", "effect": "deny"},
+            {"action": "external_directory", "resource": "*", "effect": "deny"},
+        ])
+    return rules
+
+
+def validate_agent(name: str, content: str, failures: list[str]) -> str | None:
+    try:
+        frontmatter = parse_frontmatter(content)
+    except ValueError as error:
+        check(False, f"V2 frontmatter parses: {name} ({error})", failures)
+        return None
+
+    check(set(frontmatter) == {"description", "mode", "permissions"},
+          f"V2 frontmatter keys are exact: {name}", failures)
+    check(bool(frontmatter.get("description", "").strip()),
+          f"non-empty agent description: {name}", failures)
+    mode = frontmatter.get("mode")
+    check(mode == AGENTS[name], f"expected agent mode {AGENTS[name]}: {name}", failures)
+
+    rules = frontmatter.get("permissions")
+    check(isinstance(rules, list) and bool(rules), f"V2 permissions list exists: {name}", failures)
+    if not isinstance(rules, list):
+        return mode if mode in ("primary", "subagent") else None
+
+    for index, rule in enumerate(rules):
+        valid_shape = isinstance(rule, dict) and set(rule) == {"action", "resource", "effect"}
+        check(valid_shape, f"permission rule {index + 1} has V2 fields: {name}", failures)
+        if not valid_shape:
             continue
-        observed = permissions.get(key)
-        if key == "task" and isinstance(observed, dict):
-            check(all(action == "deny" for action in observed.values()), f"no recursive task delegation: {name}", failures)
-        elif name != "professor":
-            check(observed == value, f"least-privilege permission {key}={value}: {name}", failures)
-    if name != "research-assistant":
-        check("websearch" not in permissions and "webfetch" not in permissions, f"research tools scoped to research-assistant: {name}", failures)
+        check(rule["action"] in VALID_ACTIONS, f"supported permission action {rule['action']}: {name}", failures)
+        check(rule["effect"] in VALID_EFFECTS, f"supported permission effect {rule['effect']}: {name}", failures)
+        check(bool(rule["resource"]), f"non-empty permission resource: {name}", failures)
+
+    check(rules == expected_rules(name), f"least-privilege V2 permission contract: {name}", failures)
+    return mode if mode in ("primary", "subagent") else None
 
 
 def main() -> int:
@@ -141,7 +157,8 @@ def main() -> int:
     required_files = [
         "AGENTS.md", "README.md", "opencode.json",
         *[f".opencode/agents/{name}.md" for name in AGENTS],
-        ".opencode/workflows/research.md", ".opencode/workflows/research-and-design.md", ".opencode/workflows/code-review.md",
+        ".opencode/workflows/research.md", ".opencode/workflows/research-and-design.md",
+        ".opencode/workflows/code-review.md",
         ".opencode/prompts/specification-analysis.md", ".opencode/prompts/architecture-decision.md",
         ".opencode/prompts/repository-review.md", ".opencode/prompts/research-task.md",
         ".opencode/schemas/task-package.schema.json", ".opencode/schemas/agent-result.schema.json",
@@ -150,7 +167,8 @@ def main() -> int:
         path = ROOT / relative
         check(path.is_file() and path.stat().st_size > 0, f"required non-empty file: {relative}", failures)
 
-    for directory in ("workspace/research", "workspace/specifications", "workspace/evidence", "workspace/decisions", "workspace/deliverables"):
+    for directory in ("workspace/research", "workspace/specifications", "workspace/evidence",
+                      "workspace/decisions", "workspace/deliverables"):
         check((ROOT / directory).is_dir(), f"workspace directory: {directory}", failures)
 
     try:
@@ -160,28 +178,21 @@ def main() -> int:
         config = {}
         check(False, f"opencode.json parses as JSON ({error})", failures)
     check(config.get("default_agent") == "professor", "default agent is professor", failures)
-    check(config.get("subagent_depth") == 1, "subagent_depth remains 1", failures)
+    experimental = config.get("experimental", {})
+    check(isinstance(experimental, dict) and experimental.get("subagent_depth") == 1,
+          "experimental.subagent_depth is 1 (V2 location)", failures)
+    check("subagent_depth" not in config, "deprecated top-level subagent_depth is absent", failures)
 
     parsed_agents: dict[str, str] = {}
     for name in AGENTS:
         path = ROOT / ".opencode" / "agents" / f"{name}.md"
-        if not path.is_file():
-            continue
-        content = path.read_text(encoding="utf-8")
-        try:
-            frontmatter = parse_frontmatter(content)
-            check(True, f"frontmatter parses as restricted YAML: {name}", failures)
-            check(frontmatter.get("mode") in ("primary", "subagent"), f"one supported mode: {name}", failures)
-            check(isinstance(frontmatter.get("description"), str) and bool(frontmatter["description"].strip()), f"one non-empty description: {name}", failures)
-            check(frontmatter.get("mode") == EXPECTED_PERMISSIONS[name]["mode"], f"expected mode: {name}", failures)
-            if frontmatter.get("mode") in ("primary", "subagent"):
-                parsed_agents[name] = frontmatter["mode"]
-            validate_permissions(name, frontmatter, failures)
-        except ValueError as error:
-            check(False, f"frontmatter parses as restricted YAML: {name} ({error})", failures)
-
+        if path.is_file():
+            mode = validate_agent(name, path.read_text(encoding="utf-8"), failures)
+            if mode:
+                parsed_agents[name] = mode
     check(parsed_agents == AGENTS, "agent filenames and expected modes are consistent", failures)
-    check(sum(mode == "primary" for mode in parsed_agents.values()) == 1, "exactly one project primary agent", failures)
+    check(sum(mode == "primary" for mode in parsed_agents.values()) == 1,
+          "exactly one project primary agent", failures)
 
     for relative, headings in REQUIRED_HEADINGS.items():
         path = ROOT / relative
@@ -193,13 +204,15 @@ def main() -> int:
     tree = readme.split("## 4. Prerequisites", 1)[0]
     for relative in required_files[3:]:
         if relative.startswith(".opencode/"):
-            basename = Path(relative).name
-            check(basename in tree, f"README inventories {relative}", failures)
+            check(Path(relative).name in tree, f"README inventories {relative}", failures)
     for match in re.findall(r"(?:\.opencode|workspace)/[A-Za-z0-9_./-]+", readme):
         candidate = match.rstrip(".,:;`)")
         check((ROOT / candidate).exists(), f"README path resolves: {candidate}", failures)
 
-    schema_result = subprocess.run([sys.executable, str(ROOT / "scripts" / "validate_schemas.py")], cwd=ROOT, text=True, capture_output=True)
+    schema_result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "validate_schemas.py")],
+        cwd=ROOT, text=True, capture_output=True,
+    )
     print(schema_result.stdout, end="")
     if schema_result.stderr:
         print(schema_result.stderr, end="", file=sys.stderr)
@@ -211,14 +224,21 @@ def main() -> int:
         failures.append("agent discovery was not verified")
     else:
         try:
-            result = subprocess.run([executable, "agent", "list"], cwd=ROOT, text=True, capture_output=True, timeout=60)
+            result = subprocess.run(
+                [executable, "agent", "list"], cwd=ROOT, text=True,
+                capture_output=True, timeout=60,
+            )
             output = result.stdout + "\n" + result.stderr
             discovered = dict(re.findall(r"^(\S+) \((primary|subagent|all)\)$", output, re.MULTILINE))
             for name, mode in AGENTS.items():
-                check(discovered.get(name) == mode, f"OpenCode discovers {name} as {mode} (observed: {discovered.get(name, 'missing')})", failures)
+                check(discovered.get(name) == mode,
+                      f"OpenCode discovers {name} as {mode} (observed: {discovered.get(name, 'missing')})",
+                      failures)
             project_modes = {name: discovered[name] for name in AGENTS if name in discovered}
-            check(sum(mode == "primary" for mode in project_modes.values()) == 1, "discovery has exactly one expected primary agent", failures)
-            check(discovered.get(config.get("default_agent")) == "primary", "discovered default agent is primary", failures)
+            check(sum(mode == "primary" for mode in project_modes.values()) == 1,
+                  "discovery has exactly one expected primary agent", failures)
+            check(discovered.get(config.get("default_agent")) == "primary",
+                  "discovered default agent is primary", failures)
             check(result.returncode == 0, "opencode agent list exits successfully", failures)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"NOT_VERIFIED: opencode agent discovery ({error})")
