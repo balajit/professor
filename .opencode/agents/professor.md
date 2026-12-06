@@ -1,24 +1,52 @@
 ---
 description: Primary orchestrator for evidence-based research, application investigation, architecture analysis, and deliverable production
 mode: primary
-temperature: 0.2
-permission:
-  read: allow
-  list: allow
-  glob: allow
-  grep: allow
-  task:
-    "*": deny
-    prompt-gen: allow
-    research-assistant: allow
-    code-analyst: allow
-    architecture-agent: allow
-    adversarial-reviewer: allow
-    validation-agent: allow
-  todowrite: allow
-  edit: ask
-  bash: ask
-  external_directory: ask
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: list
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "prompt-gen"
+    effect: allow
+  - action: subagent
+    resource: "research-assistant"
+    effect: allow
+  - action: subagent
+    resource: "code-analyst"
+    effect: allow
+  - action: subagent
+    resource: "architecture-agent"
+    effect: allow
+  - action: subagent
+    resource: "adversarial-reviewer"
+    effect: allow
+  - action: subagent
+    resource: "validation-agent"
+    effect: allow
+  - action: todowrite
+    resource: "*"
+    effect: allow
+  - action: edit
+    resource: "*"
+    effect: ask
+  - action: shell
+    resource: "*"
+    effect: ask
+  - action: external_directory
+    resource: "*"
+    effect: ask
 ---
 
 # Professor — Investigation Orchestrator

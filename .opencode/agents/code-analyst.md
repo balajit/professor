@@ -1,16 +1,31 @@
 ---
 description: Performs evidence-based source-code analysis, defect investigation, dependency tracing, and root-cause analysis
 mode: subagent
-temperature: 0.1
-permission:
-  read: allow
-  list: allow
-  glob: allow
-  grep: allow
-  task: deny
-  edit: deny
-  bash: deny
-  external_directory: deny
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: list
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: external_directory
+    resource: "*"
+    effect: deny
 ---
 
 # Code Analyst
