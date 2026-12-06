@@ -179,8 +179,8 @@ def main() -> int:
         check(False, f"opencode.json parses as JSON ({error})", failures)
     check(config.get("default_agent") == "professor", "default agent is professor", failures)
     experimental = config.get("experimental", {})
-    check(isinstance(experimental, dict) and experimental.get("subagent_depth") == 1,
-          "experimental.subagent_depth is 1 (V2 location)", failures)
+    check(isinstance(experimental, dict) and experimental.get("subagent_depth") == 1 and experimental.get("todo") is True,
+          "experimental.subagent_depth=1 and experimental.todo=true (V2 location)", failures)
     check("subagent_depth" not in config, "deprecated top-level subagent_depth is absent", failures)
 
     parsed_agents: dict[str, str] = {}
