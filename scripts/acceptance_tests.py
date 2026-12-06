@@ -8,7 +8,6 @@ Default execution is read-only. Durable report generation requires the explicit
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -55,7 +54,7 @@ def discovery_check() -> Check:
         return Check("agent discovery", "NOT_VERIFIED", "opencode CLI is unavailable")
     try:
         result = subprocess.run(
-            [executable, "agent", "list", "--pure"],
+            [executable, "debug", "agents"],
             cwd=ROOT,
             check=False,
             capture_output=True,
@@ -64,15 +63,25 @@ def discovery_check() -> Check:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return Check("agent discovery", "NOT_VERIFIED", str(error))
-    discovered = dict(re.findall(r"^(\S+) \((primary|subagent|all)\)$", result.stdout + "\n" + result.stderr, re.MULTILINE))
+    from agent_discovery import parse_agent_discovery
+    try:
+        discovered = parse_agent_discovery(result.stdout)
+    except (ValueError, TypeError) as error:
+        detail = f"debug agents output was not valid JSON: {error}"
+        if result.stderr.strip():
+            detail += f"; stderr: {result.stderr.strip()[:500]}"
+        return Check("agent discovery", "FAIL", detail)
     mismatches = [
         f"{name}={discovered.get(name, 'missing')}"
         for name, mode in EXPECTED_AGENTS.items()
         if discovered.get(name) != mode
     ]
     if result.returncode or mismatches:
-        return Check("agent discovery", "FAIL", "; ".join(mismatches) or "agent list failed")
-    return Check("agent discovery", "PASS", "all seven project agents discovered with expected modes")
+        detail = "; ".join(mismatches) or "debug agents failed"
+        if result.returncode:
+            detail += f"; exit={result.returncode}"
+        return Check("agent discovery", "FAIL", detail)
+    return Check("agent discovery", "PASS", "all seven project agents discovered with expected modes via opencode debug agents")
 
 
 def failure_policy_checks() -> list[Check]:
