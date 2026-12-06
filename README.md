@@ -12,7 +12,7 @@ It deliberately does not introduce a separate orchestration service, persistent 
 ## 1.1 Capability Status
 
 - **Implemented:** project instructions, seven agent definitions, three workflow documents, four task prompts, Draft 2020-12 task/result schemas, workspace artifact directories, and deterministic local acceptance/fault-policy checks.
-- **Validation coverage implemented:** `scripts/validate_project.py` parses native V2 agent frontmatter, checks ordered least-privilege permissions and references, validates configuration and workspace structure, runs schema fixtures, and verifies CLI agent discovery when the CLI is installed. This describes the validator's checks, not a claim that they have been executed against V2.4.2.
+- **Validation coverage implemented:** `scripts/validate_project.py` parses native V2 agent frontmatter, checks ordered least-privilege permissions and references, validates configuration and workspace structure, runs schema fixtures, and verifies agent IDs and modes from the JSON output of `opencode debug agents`. This describes the validator's checks, not a claim that they have been executed against V2.4.2.
 - **Historical runtime evidence (not a V2.4.2 qualification):** OpenCode 1.19.3 previously discovered all seven project agents with the intended modes. On 2026-11-01, a bounded Research workflow ran through Professor with `github-copilot/gpt-5.6-luna`, delegated to Research Assistant, and used `webfetch` to retrieve and cite the official OpenCode agents page. The response reported that `websearch` was not exposed.
 - **Partially/not yet runtime verified:** Research delegation and `webfetch` retrieval are verified for that bounded smoke test. Research and Design, Code Review, provider-independent specialist failure injection, and full validation-agent/adversarial-reviewer chains were not run end-to-end. The configured provider/model is external runtime state, and one successful delegation does not verify every workflow or failure path.
 
@@ -120,7 +120,7 @@ Do not copy an example provider/model identifier unless it matches an actual ava
 From the project root, run:
 
 ```bash
-opencode agent list
+opencode debug agents
 ```
 
 Confirm all seven project agents are discovered with the expected modes:
@@ -133,7 +133,7 @@ Confirm all seven project agents are discovered with the expected modes:
 - adversarial-reviewer
 - validation-agent
 
-The OpenCode CLI may also list built-in or ambient agents. Check the seven project agent names specifically and verify that Professor is the only project `primary` and all specialists are `subagent`.
+The command emits JSON. Check the seven project agent IDs and their `mode` fields; verify that Professor is the only project `primary` and all specialists are `subagent`.
 
 If an agent is missing, verify its file path, V2 YAML frontmatter, and permission rules. The project uses V2 `permissions` rules with `action`, `resource`, and `effect`; do not mix V1 `permission` mappings into these agent files.
 
