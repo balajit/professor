@@ -1,18 +1,37 @@
 ---
 description: Conducts bounded research and returns traceable evidence, findings, and open questions
 mode: subagent
-temperature: 0.2
-permission:
-  read: allow
-  list: allow
-  glob: allow
-  grep: allow
-  websearch: allow
-  webfetch: allow
-  task: deny
-  edit: deny
-  bash: deny
-  external_directory: deny
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: list
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: external_directory
+    resource: "*"
+    effect: deny
 ---
 
 # Research Assistant — Evidence Gatherer
