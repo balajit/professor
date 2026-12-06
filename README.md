@@ -12,7 +12,7 @@ It deliberately does not introduce a separate orchestration service, persistent 
 ## 1.1 Capability Status
 
 - **Implemented:** project instructions, seven agent definitions, three workflow documents, four task prompts, Draft 2020-12 task/result schemas, workspace artifact directories, and deterministic local acceptance/fault-policy checks.
-- **Structurally validated:** `scripts/validate_project.py` parses native V2 agent frontmatter, checks least-privilege permissions and references, validates configuration and workspace structure, runs schema fixtures, and verifies CLI agent discovery.
+- **Validation coverage implemented:** `scripts/validate_project.py` parses native V2 agent frontmatter, checks ordered least-privilege permissions and references, validates configuration and workspace structure, runs schema fixtures, and verifies CLI agent discovery when the CLI is installed. This describes the validator's checks, not a claim that they have been executed against V2.4.2.
 - **Historical runtime evidence (not a V2.4.2 qualification):** OpenCode 1.19.3 previously discovered all seven project agents with the intended modes. On 2026-11-01, a bounded Research workflow ran through Professor with `github-copilot/gpt-5.6-luna`, delegated to Research Assistant, and used `webfetch` to retrieve and cite the official OpenCode agents page. The response reported that `websearch` was not exposed.
 - **Partially/not yet runtime verified:** Research delegation and `webfetch` retrieval are verified for that bounded smoke test. Research and Design, Code Review, provider-independent specialist failure injection, and full validation-agent/adversarial-reviewer chains were not run end-to-end. The configured provider/model is external runtime state, and one successful delegation does not verify every workflow or failure path.
 
@@ -105,7 +105,7 @@ Provider authentication and model availability are managed by OpenCode and your 
 
 Verify that `opencode.json` is valid JSON.
 
-Confirm that `experimental.subagent_depth` is set to `1` and that `default_agent` is set to `professor`. This project targets OpenCode v2.4.2.
+Confirm that `experimental.subagent_depth` is set to `1`, `experimental.todo` is `true`, and `default_agent` is `professor`. Depth `1` permits Professor to launch specialists but prevents nested specialist delegation. `experimental.todo` exposes session-local task tracking. This project targets OpenCode v2.4.2.
 
 ### Step 2 — Connect GitHub Copilot
 
