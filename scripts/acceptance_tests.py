@@ -156,6 +156,21 @@ def main() -> int:
         check_workflow_contract(ROOT / ".opencode" / "workflows" / "code-review.md", ("Establish Review Scope", "Finding Contract and Severity", "Independent Adversarial Review", "Independent Validation", "Acceptance Criteria")),
         discovery_check(),
     ]
+    import json
+    try:
+        parsed_config = json.loads((ROOT / "opencode.json").read_text(encoding="utf-8"))
+        config_valid = (
+            parsed_config.get("default_agent") == "professor"
+            and parsed_config.get("experimental", {}).get("subagent_depth") == 1
+            and "subagent_depth" not in parsed_config
+        )
+    except (OSError, ValueError, AttributeError):
+        config_valid = False
+    checks.append(Check(
+        "OpenCode V2 configuration",
+        "PASS" if config_valid else "FAIL",
+        "default_agent=professor and experimental.subagent_depth=1",
+    ))
     checks.extend(failure_policy_checks())
     checks.extend(result_contract_checks())
     runtime_checks = [
