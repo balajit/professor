@@ -224,12 +224,19 @@ def main() -> int:
         failures.append("agent discovery was not verified")
     else:
         try:
+            from agent_discovery import parse_agent_discovery
+
             result = subprocess.run(
-                [executable, "agent", "list"], cwd=ROOT, text=True,
+                [executable, "debug", "agents"], cwd=ROOT, text=True,
                 capture_output=True, timeout=60,
             )
-            output = result.stdout + "\n" + result.stderr
-            discovered = dict(re.findall(r"^(\S+) \((primary|subagent|all)\)$", output, re.MULTILINE))
+            try:
+                discovered = parse_agent_discovery(result.stdout)
+            except (json.JSONDecodeError, TypeError, ValueError) as error:
+                discovered = {}
+                print(f"OpenCode debug agents returned unparseable JSON: {error}", file=sys.stderr)
+                if result.stderr:
+                    print(result.stderr, end="", file=sys.stderr)
             for name, mode in AGENTS.items():
                 check(discovered.get(name) == mode,
                       f"OpenCode discovers {name} as {mode} (observed: {discovered.get(name, 'missing')})",
@@ -239,7 +246,7 @@ def main() -> int:
                   "discovery has exactly one expected primary agent", failures)
             check(discovered.get(config.get("default_agent")) == "primary",
                   "discovered default agent is primary", failures)
-            check(result.returncode == 0, "opencode agent list exits successfully", failures)
+            check(result.returncode == 0, "opencode debug agents exits successfully", failures)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"NOT_VERIFIED: opencode agent discovery ({error})")
             failures.append("agent discovery could not complete")
