@@ -162,6 +162,7 @@ def main() -> int:
         config_valid = (
             parsed_config.get("default_agent") == "professor"
             and parsed_config.get("experimental", {}).get("subagent_depth") == 1
+            and parsed_config.get("experimental", {}).get("todo") is True
             and "subagent_depth" not in parsed_config
         )
     except (OSError, ValueError, AttributeError):
@@ -169,7 +170,7 @@ def main() -> int:
     checks.append(Check(
         "OpenCode V2 configuration",
         "PASS" if config_valid else "FAIL",
-        "default_agent=professor and experimental.subagent_depth=1",
+        "default_agent=professor, experimental.subagent_depth=1, experimental.todo=true",
     ))
     checks.extend(failure_policy_checks())
     checks.extend(result_contract_checks())
